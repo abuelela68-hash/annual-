@@ -1,0 +1,3 @@
+{"expo":{"name":"Jard","slug":"jard","version":"1.0.0","orientation":"portrait",
+"android":{"package":"com.jard.inventory"},
+"plugins":[["expo-camera",{"cameraPermission":"Scan pack codes","recordAudioAndroid":false}]]}}

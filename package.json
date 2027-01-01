@@ -1,0 +1,16 @@
+{
+  "name": "jard",
+  "version": "1.0.0",
+  "main": "index.js",
+  "dependencies": {
+    "expo": "~52.0.0",
+    "react": "18.3.1",
+    "react-native": "0.76.9",
+    "expo-camera": "~16.0.0",
+    "expo-document-picker": "~13.0.0",
+    "expo-file-system": "~18.0.0",
+    "expo-sharing": "~13.0.0",
+    "@react-native-async-storage/async-storage": "1.23.1",
+    "xlsx": "0.18.5"
+  }
+}
