@@ -9,6 +9,8 @@ import * as XLSX from 'xlsx';
 
 const keyOf = (i) => `${i.code || i.name}|${i.batch}`.toLowerCase();
 const clean = (v) => String(v ?? '').trim();
+const now = () => new Date().toLocaleString('en-GB');
+const place = (e) => [e.location, e.sublocation].filter(Boolean).join(' › ');
 
 // Reads the batch (AI 10) from a GS1 pack code; otherwise returns the raw text
 function batchFrom(data) {
@@ -41,6 +43,7 @@ export default function App() {
   const [screen, setScreen] = useState('search');
   const [scan, setScan] = useState(false);
   const [draft, setDraft] = useState({});
+  const [note, setNote] = useState('');
   const [perm, askPerm] = useCameraPermissions();
 
   useEffect(() => {
@@ -68,7 +71,7 @@ export default function App() {
   const live = data.entries.filter((e) => !e.cancelled);
   const totalOf = (i) => live.filter((e) => keyOf(e) === keyOf(i)).reduce((s, e) => s + e.total, 0);
 
-  const open = (i) => { setItem(i); setQty({ big: '', small: '' }); setField('big'); setScreen('qty'); };
+  const open = (i) => { setItem(i); setQty({ big: '', small: '' }); setField('big'); setNote(''); setScreen('qty'); };
 
   const importItems = async () => {
     try {
@@ -91,7 +94,7 @@ export default function App() {
   const exportReport = async () => {
     try {
       const detail = data.entries.map((e) => ({
-        Item: e.name, Code: e.code, Batch: e.batch, Expiry: e.expiry, Location: e.location, Counter: e.counter,
+        Item: e.name, Code: e.code, Batch: e.batch, Expiry: e.expiry, Location: e.location, Sub_location: e.sublocation || '', Notes: e.note || '', Counter: e.counter,
         Cartons: e.big, Packs: e.small, Per_carton: e.per, Total_packs: e.total, Time: e.time,
         Status: e.cancelled ? 'Cancelled' : e.isNew ? 'New item - review' : 'OK',
       }));
@@ -115,17 +118,17 @@ export default function App() {
   const record = (replace) => {
     const big = Number(qty.big || 0), small = Number(qty.small || 0);
     const old = replace
-      ? data.entries.map((e) => keyOf(e) === keyOf(item) && e.location === data.location ? { ...e, cancelled: true } : e)
+      ? data.entries.map((e) => keyOf(e) === keyOf(item) && place(e) === place(data) ? { ...e, cancelled: true } : e)
       : data.entries;
     const { balance, ...info } = item;
     save({ entries: [...old, { ...info, id: Date.now(), big, small, total: big * item.per + small,
-      location: data.location, counter: data.counter, time: new Date().toLocaleString('en-GB') }] });
+      location: data.location, sublocation: data.sublocation || '', note: clean(note), counter: data.counter, time: now() }] });
     setQ(''); setScreen('search');
   };
 
   const submit = () => {
     if (qty.big === '' && qty.small === '') return Alert.alert('Enter a quantity (0 is allowed)');
-    if (!live.some((e) => keyOf(e) === keyOf(item) && e.location === data.location)) return record(false);
+    if (!live.some((e) => keyOf(e) === keyOf(item) && place(e) === place(data))) return record(false);
     Alert.alert('Already counted here', 'Is this an extra quantity or a correction?', [
       { text: 'Back' },
       { text: 'Correction', onPress: () => record(true) },
@@ -164,8 +167,9 @@ export default function App() {
       {screen === 'search' && (<>
         <View style={st.row}>
           {input('Location', data.location, (location) => save({ location }))}
-          {input('Counter name', data.counter, (counter) => save({ counter }))}
+          {input('Sub-location', data.sublocation || '', (sublocation) => save({ sublocation }))}
         </View>
+        <View style={st.row}>{input('Counter name', data.counter, (counter) => save({ counter }))}</View>
         {input('Item name or batch (keyboard mic for voice)', q, setQ, { autoCorrect: false })}
         <Btn title="Scan pack code" onPress={startScan} />
         <FlatList style={{ flex: 1 }} data={found} keyExtractor={(i, n) => keyOf(i) + n} keyboardShouldPersistTaps="handled"
@@ -179,7 +183,7 @@ export default function App() {
         <View style={st.row}>
           <Btn alt title="Import" onPress={importItems} />
           <Btn alt title="New item" onPress={() => { if (!data.location || !data.counter) return Alert.alert('Enter location and counter name first'); setDraft({ batch: q }); setScreen('new'); }} />
-          <Btn alt title="Entries" onPress={() => setScreen('log')} />
+          <Btn alt title="Movements" onPress={() => setScreen('log')} />
           <Btn alt title="Export" onPress={exportReport} />
         </View>
       </>)}
@@ -187,16 +191,18 @@ export default function App() {
       {screen === 'qty' && (<>
         <Text style={st.title}>{item.name}</Text>
         <Text style={st.muted}>Batch {item.batch}, expiry {item.expiry || 'not set'}, {item.per} packs per carton</Text>
-        <Text style={st.muted}>Counted before: {totalOf(item)} packs</Text>
+        <Text style={st.muted}>{place(data)}. Counted before: {totalOf(item)} packs</Text>
         <View style={st.row}>
           {['big', 'small'].map((f) => (
             <Pressable key={f} onPress={() => setField(f)} style={[st.qty, field === f && st.active]}>
-              <Text style={st.muted}>{f === 'big' ? 'Cartons' : 'Packs'}</Text>
+              <Text style={st.qtyLabel}>{f === 'big' ? 'Cartons' : 'Packs'}</Text>
               <Text style={st.num}>{qty[f] || '0'}</Text>
             </Pressable>
           ))}
         </View>
         <Text style={st.title}>Total: {Number(qty.big) * item.per + Number(qty.small)} packs</Text>
+        <View style={st.row}>{input('Notes (optional)', note, setNote)}</View>
+        <Text style={st.muted}>{now()}, added automatically</Text>
         <View style={st.pad}>
           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'Next'].map((k) => (
             <Pressable key={k} style={st.key} onPress={() => k === 'Next' ? setField(field === 'big' ? 'small' : 'big') : press(k)}>
@@ -225,7 +231,9 @@ export default function App() {
               { text: 'Cancel entry', onPress: () => save({ entries: data.entries.map((x) => x.id === e.id ? { ...x, cancelled: true } : x) }) },
             ])}>
               <Text style={st.name}>{e.name}, batch {e.batch}</Text>
-              <Text style={st.muted}>{e.big} cartons + {e.small} packs = {e.total}, {e.location}</Text>
+              <Text style={st.muted}>{e.big} cartons + {e.small} packs = {e.total}, {e.counter}</Text>
+              <Text style={st.muted}>{place(e)}, {e.time}</Text>
+              {!!e.note && <Text style={st.muted}>Note: {e.note}</Text>}
             </Pressable>
           )} />
         <Btn alt title="Back" onPress={() => setScreen('search')} />
@@ -254,7 +262,8 @@ const st = StyleSheet.create({
   muted: { color: '#52655f' },
   qty: { flex: 1, backgroundColor: '#fff', borderWidth: 2, borderColor: '#d5e0dd', borderRadius: 8, alignItems: 'center', padding: 8 },
   active: { borderColor: '#0b6b57', backgroundColor: '#dff1ea' },
-  num: { fontSize: 38, fontWeight: '700', color: '#10302a' },
+  qtyLabel: { fontSize: 28, color: '#52655f' },
+  num: { fontSize: 28, fontWeight: '700', color: '#10302a' },
   pad: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignContent: 'space-between' },
   key: { width: '32%', height: '23%', backgroundColor: '#fff', borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   keyText: { fontSize: 26, color: '#10302a' },
